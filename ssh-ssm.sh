@@ -11,7 +11,7 @@ clean_ssh_keys () { rm -f ${SSH_TMP_KEY}{,.pub}; }
 [[ $# -ne 2 ]] && die "usage: ${0##*/} <instance-id> <ssh user>"
 [[ ! $1 =~ ^i-([0-9a-f]{8,})$ ]] && die "error: invalid instance-id"
 
-if [[ $(basename -- $(ps -o comm= -p $PPID)) != "ssh" ]]; then
+if [[ $(basename -- "$({ ps -o comm= -p $PPID || cat /proc/$PPID/comm; } 2>/dev/null)") != "ssh" ]]; then
   exec ssh -o IdentityFile="${SSH_TMP_KEY}" -o ProxyCommand="$0 $1 $2" "$2@$1"
 elif pr="$(grep -sl --exclude='*-env' "$1" ${SSH_DIR}/ssmtool-*)"; then
   export AWS_PROFILE=${AWS_PROFILE:-${pr##*ssmtool-}}
@@ -19,7 +19,7 @@ fi
 
 # get ssh key from agent or generate a temp key
 if ssh-add -l >/dev/null 2>&1; then
-  SSH_PUB_KEY="$(ssh-add -L |head -1)"
+  SSH_PUB_KEY="$(ssh-add -L |awk 'NR==1 {print $1,$2}')"
 else
   [[ -f ${SSH_TMP_KEY}.pub ]] || make_ssh_keys
   trap clean_ssh_keys EXIT
@@ -46,7 +46,8 @@ command_id=$(aws ssm send-command \
   --query Command.CommandId)
 
 # wait for successful send-command execution
-aws ssm wait command-executed --instance-id "$1" --command-id "${command_id}"
+aws ssm wait command-executed --instance-id "$1" --command-id "${command_id}" ||
+  die "error: could not add public key on $1 (does user '$2' exist?)"
 
 # start ssh session over ssm
 aws ssm start-session --document-name AWS-StartSSHSession --target "$1"
