@@ -37,6 +37,12 @@ The public key copied to the remote server is removed automatically after 15 sec
 ## Installation and Usage
 This tool is intended to be used in conjunction with `ssh`. It requires that you've configured your AWS CLI (`~/.aws/{config,credentials}`) properly. You can either use it as a replacement for the standard AWS `ProxyCommand` or spend some time planning and updating your SSH config.
 
+### Installing the script
+Download the [latest release](https://github.com/elpy1/ssh-over-ssm/releases/latest) to `~/bin/` (or any directory in your `$PATH`):
+```
+curl -fsSL --create-dirs -o ~/bin/ssh-ssm.sh https://github.com/elpy1/ssh-over-ssm/releases/latest/download/ssh-ssm.sh && chmod +x ~/bin/ssh-ssm.sh
+```
+
 ### Listing and updating SSM instances
 First, we need to make sure the agent on each of our instances is up-to-date. You can use `aws ssm describe-instance-information` to list instances and `aws ssm send-command` to update them. Alternatively, use [ssm-tool](https://github.com/elpy1/ssm-tool) to list or update your instances:
 
@@ -112,6 +118,18 @@ Match Host i-*
 
 Above we've configured 3 separate instances for SSH access by specifying the username, instance-id and host to use for local commands i.e. `ssh {host}`. We've also hard-coded the `AWS_PROFILE` environment variable for the `ProxyCommand`
 so we don't need to manually provide credentials via tooling. This type of configuration is generally OK if you only have a few instances to work with.
+
+#### Ignoring your ssh-agent
+If `ssh-agent` has keys loaded, `ssh-ssm.sh` copies the first one listed by `ssh-add -L` to the server, even if your SSH config sets a different `IdentityFile`. The connection fails if SSH then only offers that other key e.g. with `IdentitiesOnly yes`. To ignore the agent and always use a temporary key, use this `Match` block instead:
+```
+Match Host i-*
+  ProxyCommand env -u SSH_AUTH_SOCK ssh-ssm.sh %h %r
+  IdentityFile ~/.ssh/ssm-ssh-tmp
+  IdentitiesOnly yes
+  StrictHostKeyChecking no
+  BatchMode yes
+```
+Avoid this for parallel connections. They share the temporary key, so starting several at once can fail.
 
 ### Testing/debugging SSH connections
 
